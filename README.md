@@ -89,9 +89,9 @@ pharma-supply-chain-intelligence/
 │   │   ├── bronze_openfda_enforcement.parquet    # 100 FDA recall enforcement records
 │   │   ├── bronze_who_eml.parquet                # 69 WHO EML 2023 extracted pages
 │   │   ├── bronze_storage_report.json            # Bronze storage audit report
-│   │   ├── openfda_ndc_20261102T155044Z.json     # Raw openFDA NDC snapshot
-│   │   ├── openfda_enforcement_20261102T155044Z.json # Raw openFDA Enforcement snapshot
-│   │   ├── rxnav_version_20261102T155044Z.json   # Raw NIH RxNav version snapshot
+│   │   ├── openfda_ndc_20261129T124054Z.json     # Raw openFDA NDC snapshot
+│   │   ├── openfda_enforcement_20261129T124056Z.json # Raw openFDA Enforcement snapshot
+│   │   ├── rxnav_version_20261129T124057Z.json   # Raw NIH RxNav version snapshot
 │   │   ├── who/WHO_EML_2023.pdf                  # WHO Essential Medicines List (23rd List, 2023)
 │   │   └── kaggle/                               # Supplementary Kaggle CSVs (22,145 rows)
 │   ├── silver/
@@ -103,7 +103,7 @@ pharma-supply-chain-intelligence/
 │   └── gold/
 │       ├── 03_gold_analytics_and_duckdb_kpis.ipynb # Databricks notebook: Gold Delta tables + DuckDB KPIs
 │       ├── gold_pharma_catalog_analytics.parquet / .csv # 88 active ingredients & supplier diversity
-│       ├── gold_recall_supply_risk_kpis.parquet / .csv  # 17 hazard/root-cause recall risk segments
+│       ├── gold_recall_supply_risk_kpis.parquet / .csv  # 16 hazard/root-cause recall risk segments
 │       ├── gold_executive_kpis.json              # Pre-computed executive KPI summary
 │       └── gold_rag_knowledge_corpus.csv         # Normalized text corpus for RAG
 ├── rag/
@@ -154,7 +154,7 @@ Tracked in [`ingestion/source_register.json`](ingestion/source_register.json):
 |---|---|---|---|
 | `SRC-001` | **openFDA Drug NDC** | `https://api.fda.gov/drug/ndc.json` | Verified API snapshot (`100` Bronze records in Lakehouse; `300` in full register check). Product directory only — does not imply live pharmacy stock. |
 | `SRC-002` | **openFDA Drug Enforcement** | `https://api.fda.gov/drug/enforcement.json` | Verified API snapshot (`100` recall records in Lakehouse; `150` in full register check). U.S. FDA recall actions, classifications, and root causes. |
-| `SRC-005` | **NIH RxNav** | `https://rxnav.nlm.nih.gov/REST/version.json` | Verified API connectivity and version/concept metadata (`rxnav_version_20261102T155044Z.json`). |
+| `SRC-005` | **NIH RxNav** | `https://rxnav.nlm.nih.gov/REST/version.json` | Verified API connectivity and version/concept metadata (`rxnav_version_20261129T124057Z.json`). |
 | `SRC-007` | **WHO Essential Medicines List (23rd List, 2023)** | `lakehouse/bronze/who/WHO_EML_2023.pdf` | Verified local official PDF (`71` pages total, `69` usable content pages extracted into `bronze_who_eml.parquet`). |
 | `SRC-008` | **Kaggle Medicines Dataset** | `lakehouse/bronze/kaggle/medicine_data.csv` & `Medicine_Details.csv` | `22,145` supplementary reference rows stored in Bronze (INR market data; isolated from USD/EGP metrics). |
 | `SRC-003` | openFDA Drug Shortages | `https://api.fda.gov/drug/shortages.json` | Returned `0` records (`COMPLETED_END_OF_API_DATA`). |
@@ -179,7 +179,7 @@ The Lakehouse runs on **Databricks Unity Catalog & Delta Lake** (`workspace.defa
 | **SILVER** | `silver_openfda_enforcement` | `recall_number` | 100 | Standardized recall reports with `severity_rank`, ISO dates, `recall_year`, and categorized root causes. |
 | **QUARANTINE** | `silver_quarantine_records` | `quarantine_id` | 3 | Rejected Bronze records preserved with explicit `quarantine_reason_code` and raw JSON payload. |
 | **GOLD** | `gold_pharma_catalog_analytics` | `active_ingredient` | 88 | Active ingredient supply-chain diversity, `single_supplier_risk`, dosage forms, and `is_who_essential`. |
-| **GOLD** | `gold_recall_supply_risk_kpis` | `risk_segment_id` | 17 | Aggregated recall counts (ongoing vs. closed) by hazard class, root-cause bucket, and country. |
+| **GOLD** | `gold_recall_supply_risk_kpis` | `risk_segment_id` | 16 | Aggregated recall counts (ongoing vs. closed) by hazard class, root-cause bucket, and country. |
 
 ### Data Quality & Executive KPI Highlights
 
@@ -330,6 +330,7 @@ pytest tests/test_lakehouse_pipeline.py tests/test_rag_pipeline.py -v
 - [`rag/MEMBER_3_HANDOFF_CONTRACT.md`](rag/MEMBER_3_HANDOFF_CONTRACT.md) — RAG Python interface & JSON response schemas
 - [`rag/evaluation/RAG_EVALUATION_SUMMARY.md`](rag/evaluation/RAG_EVALUATION_SUMMARY.md) — Retrieval & citation accuracy benchmark
 - [`docs/data_dictionary.md`](docs/data_dictionary.md) — Project-wide Medallion & quarantine rules reference
+- [`docs/project_risk_register.md`](docs/project_risk_register.md) — Project risks, mitigations, owners, and statuses
 
 ### Delivery Milestones & Git Workflow
 
