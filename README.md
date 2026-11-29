@@ -340,3 +340,4 @@ pytest tests/test_lakehouse_pipeline.py tests/test_rag_pipeline.py -v
 - **Dec 4:** Final Testing, Report & Live Demo
 
 **Git Conventions:** Develop on feature branches (`feature/<scope>`), never commit `.env` credentials or unverified mock data, and run `pytest` before opening a Pull Request.
+- [`docs/e2e_test_results.md`](docs/e2e_test_results.md) — End-to-end API, dashboard, and RAG test results

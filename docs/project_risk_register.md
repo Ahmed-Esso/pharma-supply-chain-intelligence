@@ -1,4 +1,4 @@
-﻿# Project Risk Register
+# Project Risk Register
 ## Pharma Supply Chain Intelligence
 
 | ID | Risk | Likelihood | Impact | Mitigation | Owner | Status |
@@ -9,9 +9,9 @@
 | R04 | Low retrieval quality for broad RAG questions | Medium | Medium | Improve retrieval evaluation and grounding before release | Member 3 | Open |
 | R05 | OCR is not implemented in the current delivery | Medium | Medium | Keep OCR documented as a future feature; do not claim it is operational | Member 3 | Accepted |
 | R06 | API fails when required Gold files are missing | Medium | High | Validate file availability and test API error responses | Member 4 | Mitigated |
-| R07 | Dashboard or API integration inconsistency | Low | High | Run end-to-end tests and compare dashboard metrics with API outputs | Member 4 | In Progress |
+| R07 | Dashboard or API integration inconsistency | Low | High | End-to-end API, dashboard, and RAG checks passed on 29 Nov; continue monitoring during final integration | Member 4 | Mitigated |
 | R08 | Unsupported live pharmacy stock or retail price queries | High | High | Enforce Zero-Mock Policy and return no_answer for out-of-scope requests | Team | Mitigated |
-| R09 | Documentation contains outdated or inconsistent KPI counts | Medium | Medium | Reconcile README values against verified current outputs | Member 4 | Open |
+| R09 | Documentation contains outdated or inconsistent KPI counts | Medium | Medium | Reconcile README values against verified current outputs | Member 4 | Mitigated |
 
 ## Review Notes
 - Risk statuses reflect the evidence available on 29 November 2026.
