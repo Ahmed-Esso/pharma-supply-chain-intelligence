@@ -180,13 +180,9 @@ pharma-supply-chain-intelligence/
 │   ├── data_dictionary.md                            # Medallion schema & quarantine rules reference
 │   ├── project_risk_register.md                      # Project risks, mitigations, owners, and statuses
 │   ├── e2e_test_results.md                           # End-to-end API, dashboard, Gemini & guardrail test results
-│   ├── PRESENTATION_SCRIPT_30MIN.md                  # 30-minute capstone defense & live demo script
 │   └── screenshots/                                  # Verified UI, Airflow, Databricks & logo assets
 ├── presentation/
-│   ├── build_presentation.py                         # Programmatic 16-slide DEPI PPTX generator
-│   ├── slide_outline.md                              # 16-slide defense outline & speaker mapping
-│   ├── Pharma_Supply_Chain_Intelligence_DEPI_Presentation.pptx
-│   └── assets/                                       # Branding & real platform screenshots
+│   └── Pharma_Supply_Chain_Intelligence_DEPI_Presentation.pptx
 ├── reports/
 │   ├── DATA_CATALOG_DICTIONARY.md                    # Catalog dictionary copy for reporting
 │   └── data_quality_report.json                      # Data quality audit copy for reporting
@@ -399,7 +395,6 @@ python -m pytest tests/test_lakehouse_pipeline.py tests/test_rag_pipeline.py tes
 - [`docs/data_dictionary.md`](docs/data_dictionary.md) — Project-wide Medallion & quarantine rules reference
 - [`docs/project_risk_register.md`](docs/project_risk_register.md) — Project risks, mitigations, owners, and statuses
 - [`docs/e2e_test_results.md`](docs/e2e_test_results.md) — End-to-end API, dashboard, Gemini & guardrail test results
-- [`docs/PRESENTATION_SCRIPT_30MIN.md`](docs/PRESENTATION_SCRIPT_30MIN.md) — 30-minute capstone defense & live demo script
 
 ### Delivery Milestones & Git Workflow
 

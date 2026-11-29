@@ -110,3 +110,8 @@ presentation/previews/
 presentation/*_Clean.pptx
 presentation/~$*
 presentation/assets/real_screenshots/*_full.png
+docs/PRESENTATION_SCRIPT_30MIN.md
+presentation/PRESENTATION_SCRIPT_30MIN.md
+presentation/build_presentation.py
+presentation/slide_outline.md
+presentation/assets/
