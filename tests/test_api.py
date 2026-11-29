@@ -1,5 +1,6 @@
 
 import pytest
+import requests
 from fastapi.testclient import TestClient
 
 from api.main import app
@@ -184,3 +185,114 @@ def test_missing_recalls_file(monkeypatch, tmp_path):
 
     with pytest.raises(FileNotFoundError):
         data_loader.load_recall_analytics()
+
+
+# -------------------------
+# RAG Guardrails & Gemini Synthesis Tests
+# -------------------------
+
+def test_rag_medical_advice_guardrail():
+    response = client.post(
+        "/api/v1/rag/ask",
+        json={
+            "query": "What is the best drug for face acne?",
+            "top_k": 3,
+            "min_score": 0.25,
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "no_answer"
+    assert data["generation_mode"] == "guardrail"
+    assert data["sources"] == []
+    assert "does not provide personal medical recommendations" in data["answer"]
+
+
+def test_rag_gemini_synthesis_mocked(monkeypatch):
+    captured = {}
+
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": (
+                                        "Progesterone 100 mg/mL in Corn Oil Injection (D-321-2016) "
+                                        "was recalled due to lack of sterility assurance "
+                                        "[DOC-FDA-ENF-20261102, p. 1]."
+                                    )
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        captured["url"] = url
+        captured["headers"] = headers or {}
+        captured["json"] = json
+        captured["timeout"] = timeout
+        return FakeResponse()
+
+    monkeypatch.setattr(requests, "post", fake_post)
+
+    response = client.post(
+        "/api/v1/rag/ask",
+        json={
+            "query": "What caused the recall of Progesterone 100 mg/mL in Corn Oil Injection (D-321-2016)?",
+            "top_k": 3,
+            "min_score": 0.25,
+            "gemini_api_key": "fake-valid-gemini-key",
+            "use_llm": True,
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "answered"
+    assert data["generation_mode"] == "gemini"
+    assert data["llm_notice"] is None
+    assert "[DOC-FDA-ENF-20261102, p. 1]" in data["answer"]
+    assert len(data["sources"]) >= 1
+    assert captured["headers"].get("x-goog-api-key") == "fake-valid-gemini-key"
+    assert ":generateContent" in captured["url"]
+
+
+def test_rag_gemini_invalid_key_graceful_fallback(monkeypatch):
+    class FakeErrorResponse:
+        status_code = 400
+
+        def json(self):
+            return {"error": {"code": 400, "message": "API key not valid."}}
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        return FakeErrorResponse()
+
+    monkeypatch.setattr(requests, "post", fake_post)
+
+    response = client.post(
+        "/api/v1/rag/ask",
+        json={
+            "query": "What caused the recall of Progesterone 100 mg/mL in Corn Oil Injection (D-321-2016)?",
+            "top_k": 3,
+            "min_score": 0.25,
+            "gemini_api_key": "invalid-gemini-key",
+            "use_llm": True,
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "answered"
+    assert data["generation_mode"] == "extractive"
+    assert data["llm_notice"] is not None
+    assert "Gemini API unavailable" in data["llm_notice"]
+    assert "Sterility" in data["answer"]
+    assert len(data["sources"]) >= 1

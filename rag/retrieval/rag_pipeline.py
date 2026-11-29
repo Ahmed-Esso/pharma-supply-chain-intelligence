@@ -19,8 +19,16 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
+import requests
 from sklearn.metrics.pairwise import cosine_similarity
 from sklearn.preprocessing import normalize
+
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv()
+except ImportError:
+    pass
 
 from rag.chunking.chunker import CHUNKING_DIR
 from rag.chunking.embeddings import build_embeddings_index
@@ -113,6 +121,15 @@ UNSUPPORTED_LIVE_MARKET_PATTERNS = [
     r"رصيد\s+المخزون",
     r"(?:مخزون|متوفر|توافر).*(?:صيدلي|اليوم|الآن|الان)",
     r"في\s+صيدليات",
+]
+
+UNSUPPORTED_MEDICAL_ADVICE_PATTERNS = [
+    r"\b(?:what\s+is\s+)?(?:the\s+)?best\s+(?:drug|medicine|medication|cream|ointment|treatment|pill|antibiotic)\s+for\b",
+    r"\b(?:recommend|prescribe|suggest)\s+(?:a\s+|me\s+a\s+)?(?:drug|medicine|medication|cream|treatment)\s+for\b",
+    r"\bwhat\s+should\s+i\s+(?:take|use)\s+for\b",
+    r"\bcan\s+i\s+take\b.*\bfor\b",
+    r"(?:افضل|أفضل|احسن|أحسن)\s+(?:دواء|علاج|كريم|برشام|مضاد)\s+(?:ل|لل)",
+    r"(?:اخد|آخد|اخذ|آخذ)\s+(?:ايه|إيه|ماذا)\s+(?:ل|لل)",
 ]
 
 
@@ -380,10 +397,42 @@ class RAGPipeline:
                     "retail drug pricing (in EGP or any currency), or real-time stock levels. Per project data "
                     "governance rules (Zero-Mock Policy), the system will not fabricate or guess market figures."
                 )
+        for pat in UNSUPPORTED_MEDICAL_ADVICE_PATTERNS:
+            if re.search(pat, q_lower):
+                return (
+                    "This assistant is a pharmaceutical supply-chain and regulatory intelligence tool — it does "
+                    "not provide personal medical recommendations or prescribe treatments. Try asking about "
+                    "FDA drug recalls (e.g., recall numbers or root causes), openFDA NDC products/manufacturers, "
+                    "or WHO Essential Medicines List (2023) classifications and dosage forms."
+                )
         return None
 
+    def _parse_pipe_fields(self, text: str) -> Dict[str, str]:
+        """Parse 'Key: Value' segments from line-delimited or pipe-delimited openFDA text."""
+        fields: Dict[str, str] = {}
+        for raw_line in text.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            line = re.sub(
+                r"^FDA\s+(?:Enforcement\s+Recall\s+Record|NDC\s+Drug\s+Directory\s+Listing)\s*--\s*",
+                "",
+                line,
+            )
+            for part in re.split(r"\s*\|\s*", line):
+                if ":" in part:
+                    k, v = part.split(":", 1)
+                    k_clean = k.strip().lower()
+                    v_clean = v.strip()
+                    if k_clean and v_clean:
+                        fields[k_clean] = v_clean
+        return fields
+
     def _build_focused_snippet(
-        self, excerpt: str, matched_terms: List[str]
+        self,
+        excerpt: str,
+        matched_terms: List[str],
+        document_type: str = "",
     ) -> str:
         excerpt_lines = [
             ln.strip()
@@ -395,6 +444,55 @@ class RAGPipeline:
         if not excerpt_lines:
             return ""
 
+        # 1. Clean structured formatting for openFDA Enforcement Recall records
+        if document_type == "JSON_REGULATORY_RECALLS":
+            f = self._parse_pipe_fields(excerpt)
+            if f:
+                rec_no = f.get("recall number", "")
+                cls = f.get("classification", "")
+                status = f.get("status", "")
+                header = f"**Recall {rec_no}**" if rec_no else "**FDA Recall Record**"
+                meta = " · ".join(x for x in (cls, status) if x)
+                if meta:
+                    header += f" ({meta})"
+                details: List[str] = [header]
+                if f.get("recalling firm"):
+                    details.append(f"**Recalling Firm:** {f['recalling firm']}")
+                if f.get("reason for recall"):
+                    details.append(f"**Reason:** {f['reason for recall']}")
+                prod = f.get("recalled product description") or f.get("product description", "")
+                if prod:
+                    if len(prod) > 220:
+                        prod = prod[:217] + "..."
+                    details.append(f"**Product:** {prod}")
+                if f.get("distribution pattern"):
+                    details.append(f"**Distribution:** {f['distribution pattern']}")
+                return "\n  ".join(details)
+
+        # 2. Clean structured formatting for openFDA NDC Catalog records
+        if document_type == "JSON_DRUG_CATALOG":
+            f = self._parse_pipe_fields(excerpt)
+            if f:
+                ndc = f.get("product ndc", "")
+                brand = f.get("brand name", "")
+                generic = f.get("generic name", "")
+                title_seg = f"**NDC {ndc}**" if ndc else "**FDA NDC Product**"
+                if brand:
+                    title_seg += f" — {brand}"
+                if generic and generic.lower() != brand.lower():
+                    title_seg += f" ({generic})"
+                details: List[str] = [title_seg]
+                if f.get("labeler / manufacturer"):
+                    details.append(f"**Manufacturer:** {f['labeler / manufacturer']}")
+                if f.get("active ingredients & strengths"):
+                    details.append(f"**Active Ingredients:** {f['active ingredients & strengths']}")
+                if f.get("dosage form"):
+                    details.append(f"**Dosage Form:** {f['dosage form']}")
+                if f.get("marketing category"):
+                    details.append(f"**Category:** {f['marketing category']}")
+                return "\n  ".join(details)
+
+        # 3. Clean readable prose for WHO EML PDF pages (no raw '|' pipes)
         if len(excerpt_lines) > 12 and matched_terms:
             first_match_idx: Optional[int] = None
             for i, ln in enumerate(excerpt_lines):
@@ -411,10 +509,120 @@ class RAGPipeline:
         else:
             window = excerpt_lines[:12]
 
-        summary_snippet = " | ".join(window)
-        if len(summary_snippet) > 800:
-            summary_snippet = summary_snippet[:797] + "..."
+        # Join PDF lines cleanly with spaces instead of ' | ', removing stray pipe artifacts
+        cleaned_lines = [re.sub(r"\s*\|\s*", " ", ln).strip() for ln in window]
+        cleaned_lines = [ln for ln in cleaned_lines if ln and not re.fullmatch(r"\d{1,3}", ln)]
+        summary_snippet = re.sub(r"\s{2,}", " ", " ".join(cleaned_lines)).strip()
+        if len(summary_snippet) > 620:
+            cut = summary_snippet[:617].rsplit(" ", 1)[0]
+            summary_snippet = cut + "..."
         return summary_snippet
+
+    def _try_gemini_synthesis(
+        self,
+        query: str,
+        supporting: List[Dict[str, Any]],
+        gemini_api_key: Optional[str] = None,
+    ) -> Tuple[Optional[str], Optional[str]]:
+        """
+        Attempt grounded synthesis via Google Gemini REST API using the provided
+        or environment GEMINI_API_KEY. Returns (answer_text, llm_notice).
+        """
+        explicit_key = (gemini_api_key or "").strip()
+        if "PYTEST_CURRENT_TEST" in os.environ and not explicit_key:
+            return None, None
+
+        api_key = explicit_key or os.environ.get("GEMINI_API_KEY", "").strip()
+        if (
+            not api_key
+            or api_key.lower() in {"your_gemini_api_key_here", "your-gemini-api-key", "changeme", "none", "null"}
+            or api_key.lower().startswith("your_")
+        ):
+            return None, None
+
+        primary_model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+        models_to_try = [primary_model]
+        if primary_model != "gemini-2.0-flash":
+            models_to_try.append("gemini-2.0-flash")
+
+        context_blocks = "\n\n".join(
+            f"[{s['document_id']}, p. {s['page']}] ({s['title']}):\n{s['excerpt']}"
+            for s in supporting
+        )
+        is_arabic = bool(re.search(r"[\u0600-\u06FF]", query))
+        lang_instruction = (
+            "Respond in Arabic (matching the user's query language), keeping exact English drug/firm/ID names and inline citations as [DOC_ID, p. X]."
+            if is_arabic
+            else "Respond in English (matching the user's query language)."
+        )
+        system_prompt = (
+            "You are a pharmaceutical supply-chain and regulatory intelligence assistant. "
+            "Answer strictly and exclusively from the provided Verified Evidence snippets. "
+            f"{lang_instruction} "
+            "Use concise bullet points or short sentences. "
+            "Cite every factual claim inline using exact [DOC_ID, p. X] format. "
+            "Never invent prices, live pharmacy stock levels, external facts, or medical/treatment advice."
+        )
+        payload = {
+            "systemInstruction": {"parts": [{"text": system_prompt}]},
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [
+                        {
+                            "text": f"Question: {query}\n\nVerified Evidence:\n{context_blocks}"
+                        }
+                    ],
+                }
+            ],
+            "generationConfig": {
+                "temperature": 0.1,
+                "maxOutputTokens": 600,
+            },
+        }
+        headers = {
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+        }
+
+        last_notice = "Gemini API unavailable (unknown error); showing verified offline extractive answer instead."
+        for idx, model in enumerate(models_to_try):
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+            try:
+                resp = requests.post(url, headers=headers, json=payload, timeout=25)
+                if resp.status_code == 404 and idx + 1 < len(models_to_try):
+                    last_notice = (
+                        f"Gemini API unavailable (HTTP 404 for {model}); showing verified offline extractive answer instead."
+                    )
+                    continue
+                if resp.status_code != 200:
+                    return (
+                        None,
+                        f"Gemini API unavailable (HTTP {resp.status_code}); showing verified offline extractive answer instead.",
+                    )
+                data = resp.json()
+                candidates = data.get("candidates") or []
+                if not candidates:
+                    return (
+                        None,
+                        "Gemini API unavailable (empty response); showing verified offline extractive answer instead.",
+                    )
+                parts = ((candidates[0].get("content") or {}).get("parts")) or []
+                text_parts = [p.get("text", "") for p in parts if isinstance(p, dict) and p.get("text")]
+                answer_text = "\n".join(text_parts).strip()
+                if not answer_text:
+                    return (
+                        None,
+                        "Gemini API unavailable (empty text); showing verified offline extractive answer instead.",
+                    )
+                return answer_text, None
+            except Exception as exc:
+                return (
+                    None,
+                    f"Gemini API unavailable ({type(exc).__name__}); showing verified offline extractive answer instead.",
+                )
+
+        return None, last_notice
 
     def _try_llm_synthesis(
         self, query: str, supporting: List[Dict[str, Any]]
@@ -457,42 +665,64 @@ class RAGPipeline:
             return None
 
     def _synthesize_grounded_answer(
-        self, query: str, top_chunks: List[Dict[str, Any]]
-    ) -> str:
+        self,
+        query: str,
+        top_chunks: List[Dict[str, Any]],
+        gemini_api_key: Optional[str] = None,
+        use_llm: bool = True,
+    ) -> Tuple[str, str, Optional[str]]:
         """
         Construct a clear, concise, citation-backed answer strictly from the top
-        retrieved chunks (using optional OpenAI synthesis if explicitly enabled,
-        otherwise deterministic query-focused evidence formatting).
+        retrieved chunks: tries Gemini first, then optional OpenAI synthesis if
+        RAG_ENABLE_LLM is enabled, else falls back to deterministic extractive formatting.
+        Returns (answer_text, generation_mode, llm_notice).
         """
-        supporting = top_chunks[:3]
+        top_score = top_chunks[0]["score"] if top_chunks else 0.0
+        # Keep top match plus close supporting evidence (avoid diluting strong hits with weak noise)
+        supporting = [
+            c for i, c in enumerate(top_chunks[:3])
+            if i == 0 or c["score"] >= max(DEFAULT_MIN_SCORE, top_score * 0.65)
+        ]
 
-        llm_answer = self._try_llm_synthesis(query, supporting)
-        if llm_answer:
-            return llm_answer
+        llm_notice: Optional[str] = None
+        if use_llm:
+            gemini_answer, gemini_notice = self._try_gemini_synthesis(
+                query, supporting, gemini_api_key=gemini_api_key
+            )
+            if gemini_answer:
+                return gemini_answer, "gemini", None
+            if gemini_notice:
+                llm_notice = gemini_notice
+
+            openai_answer = self._try_llm_synthesis(query, supporting)
+            if openai_answer:
+                return openai_answer, "openai", llm_notice
 
         lines: List[str] = [
-            "Based on the verified regulatory documents in the knowledge corpus:"
+            "**Verified Regulatory Evidence:**"
         ]
 
         for src in supporting:
             doc_id = src["document_id"]
             page = src["page"]
             title = src["title"]
+            doc_type = src.get("document_type", "")
             summary_snippet = self._build_focused_snippet(
-                src["excerpt"], src.get("matched_terms", [])
+                src["excerpt"], src.get("matched_terms", []), document_type=doc_type
             )
             lines.append(
-                f"- **{title}** (Source `{doc_id}`, Page/Record {page}): {summary_snippet} "
-                f"[{doc_id}, p. {page}]"
+                f"- {summary_snippet}\n  *Source: {title} (`{doc_id}`, p. {page})* [{doc_id}, p. {page}]"
             )
 
-        return "\n".join(lines)
+        return "\n\n".join(lines), "extractive", llm_notice
 
     def answer_question(
         self,
         query: str,
         top_k: int = 3,
         min_score: float = DEFAULT_MIN_SCORE,
+        gemini_api_key: Optional[str] = None,
+        use_llm: bool = True,
     ) -> Dict[str, Any]:
         """
         Execute full RAG flow and return the standardized dictionary agreed with Member 4.
@@ -504,6 +734,8 @@ class RAGPipeline:
                 "status": "no_answer",
                 "answer": "Please provide a valid question.",
                 "confidence_score": 0.0,
+                "generation_mode": "guardrail",
+                "llm_notice": None,
                 "scope_disclaimer": "Evidence-grounded RAG over WHO EML 2023 & openFDA snapshots.",
                 "sources": [],
             }
@@ -516,6 +748,8 @@ class RAGPipeline:
                 "status": "no_answer",
                 "answer": unsupported_reason,
                 "confidence_score": 0.0,
+                "generation_mode": "guardrail",
+                "llm_notice": None,
                 "scope_disclaimer": (
                     "Verified scope: WHO EML 2023 (global) & U.S. openFDA Enforcement/NDC snapshots. "
                     "Excludes live pharmacy market stock and retail prices."
@@ -540,6 +774,8 @@ class RAGPipeline:
                     "this question. No answer was generated to prevent unsupported claims."
                 ),
                 "confidence_score": round(candidates[0]["score"], 4) if candidates else 0.0,
+                "generation_mode": "guardrail",
+                "llm_notice": None,
                 "scope_disclaimer": (
                     "Verified scope: WHO EML 2023 (global) & U.S. openFDA Enforcement/NDC snapshots."
                 ),
@@ -552,7 +788,12 @@ class RAGPipeline:
             if c["score"] >= min_score and (not q_tokens or len(c["matched_terms"]) > 0)
         ]
 
-        answer_text = self._synthesize_grounded_answer(q_clean, qualified_candidates)
+        answer_text, generation_mode, llm_notice = self._synthesize_grounded_answer(
+            q_clean,
+            qualified_candidates,
+            gemini_api_key=gemini_api_key,
+            use_llm=use_llm,
+        )
 
         qualified_sources = [
             {
@@ -573,6 +814,8 @@ class RAGPipeline:
             "status": "answered",
             "answer": answer_text,
             "confidence_score": qualified_sources[0]["score"],
+            "generation_mode": generation_mode,
+            "llm_notice": llm_notice,
             "scope_disclaimer": (
                 "Grounded strictly in verified WHO EML 2023 and openFDA regulatory snapshots "
                 "(not live local pharmacy inventory or retail pricing)."
@@ -610,11 +853,18 @@ def ask_question(
     query: str,
     top_k: int = 3,
     min_score: float = DEFAULT_MIN_SCORE,
+    gemini_api_key: Optional[str] = None,
+    use_llm: bool = True,
 ) -> Dict[str, Any]:
     """
     Primary integration entrypoint for Member 4 (API / Streamlit UI).
-    Returns a dictionary with `status`, `answer`, `confidence_score`, `scope_disclaimer`, and `sources`.
+    Returns a dictionary with `status`, `answer`, `confidence_score`,
+    `generation_mode`, `llm_notice`, `scope_disclaimer`, and `sources`.
     """
     return _get_pipeline().answer_question(
-        query=query, top_k=top_k, min_score=min_score
+        query=query,
+        top_k=top_k,
+        min_score=min_score,
+        gemini_api_key=gemini_api_key,
+        use_llm=use_llm,
     )

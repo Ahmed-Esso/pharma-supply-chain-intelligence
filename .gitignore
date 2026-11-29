@@ -104,3 +104,9 @@ faiss_index/
 # Temp files
 tmp/
 temp/
+
+# Presentation scratch & slide previews (never commit)
+presentation/previews/
+presentation/*_Clean.pptx
+presentation/~$*
+presentation/assets/real_screenshots/*_full.png

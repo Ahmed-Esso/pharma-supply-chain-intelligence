@@ -13,6 +13,8 @@ class RAGQuestion(BaseModel):
     query: str
     top_k: int = Field(default=3, ge=1, le=10)
     min_score: float = Field(default=0.25, ge=0, le=1)
+    gemini_api_key: str | None = None
+    use_llm: bool = True
 
 app = FastAPI(
     title="Pharma Supply Chain Intelligence API",
@@ -86,7 +88,9 @@ def ask_rag_question(request: RAGQuestion):
         return ask_question(
             query=request.query,
             top_k=request.top_k,
-            min_score=request.min_score
+            min_score=request.min_score,
+            gemini_api_key=request.gemini_api_key,
+            use_llm=request.use_llm,
         )
     except Exception as error:
         raise HTTPException(
