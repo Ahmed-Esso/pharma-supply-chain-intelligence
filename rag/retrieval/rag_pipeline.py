@@ -541,9 +541,22 @@ class RAGPipeline:
             return None, None
 
         primary_model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-        models_to_try = [primary_model]
-        if primary_model != "gemini-2.0-flash":
-            models_to_try.append("gemini-2.0-flash")
+        models_to_try: List[str] = []
+        for candidate_model in (primary_model, "gemini-2.0-flash", "gemini-2.5-flash-lite"):
+            if candidate_model not in models_to_try:
+                models_to_try.append(candidate_model)
+
+        is_vertex_express_key = api_key.startswith("AQ.")
+        endpoint_templates = (
+            [
+                "https://aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent",
+                "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            ]
+            if is_vertex_express_key
+            else [
+                "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            ]
+        )
 
         context_blocks = "\n\n".join(
             f"[{s['document_id']}, p. {s['page']}] ({s['title']}):\n{s['excerpt']}"
@@ -577,7 +590,7 @@ class RAGPipeline:
             ],
             "generationConfig": {
                 "temperature": 0.1,
-                "maxOutputTokens": 600,
+                "maxOutputTokens": 900,
             },
         }
         headers = {
@@ -586,19 +599,30 @@ class RAGPipeline:
         }
 
         last_notice = "Gemini API unavailable (unknown error); showing verified offline extractive answer instead."
-        for idx, model in enumerate(models_to_try):
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        attempts = [
+            (model, template.format(model=model))
+            for template in endpoint_templates
+            for model in models_to_try
+        ]
+        for idx, (model, url) in enumerate(attempts):
             try:
                 resp = requests.post(url, headers=headers, json=payload, timeout=25)
-                if resp.status_code == 404 and idx + 1 < len(models_to_try):
+                if resp.status_code == 404 and idx + 1 < len(attempts):
                     last_notice = (
                         f"Gemini API unavailable (HTTP 404 for {model}); showing verified offline extractive answer instead."
                     )
                     continue
                 if resp.status_code != 200:
+                    err_detail = ""
+                    try:
+                        err_msg = ((resp.json().get("error") or {}).get("message") or "").strip()
+                        if err_msg:
+                            err_detail = f" - {err_msg[:120]}"
+                    except Exception:
+                        pass
                     return (
                         None,
-                        f"Gemini API unavailable (HTTP {resp.status_code}); showing verified offline extractive answer instead.",
+                        f"Gemini API unavailable (HTTP {resp.status_code}{err_detail}); showing verified offline extractive answer instead.",
                     )
                 data = resp.json()
                 candidates = data.get("candidates") or []

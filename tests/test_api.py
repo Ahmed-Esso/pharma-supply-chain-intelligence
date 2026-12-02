@@ -265,6 +265,57 @@ def test_rag_gemini_synthesis_mocked(monkeypatch):
     assert ":generateContent" in captured["url"]
 
 
+def test_rag_gemini_vertex_express_aq_key_routing(monkeypatch):
+    captured = {}
+
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": (
+                                        "Progesterone recall (D-321-2016) was caused by lack of "
+                                        "sterility assurance [DOC-FDA-ENF-20261102, p. 1]."
+                                    )
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        captured["url"] = url
+        captured["headers"] = headers or {}
+        return FakeResponse()
+
+    monkeypatch.setattr(requests, "post", fake_post)
+
+    response = client.post(
+        "/api/v1/rag/ask",
+        json={
+            "query": "What caused the recall of Progesterone 100 mg/mL in Corn Oil Injection (D-321-2016)?",
+            "top_k": 3,
+            "min_score": 0.25,
+            "gemini_api_key": "AQ.FakeVertexExpressKey123",
+            "use_llm": True,
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "answered"
+    assert data["generation_mode"] == "gemini"
+    assert data["llm_notice"] is None
+    assert "aiplatform.googleapis.com/v1/publishers/google/models/" in captured["url"]
+    assert captured["headers"].get("x-goog-api-key") == "AQ.FakeVertexExpressKey123"
+
+
 def test_rag_gemini_invalid_key_graceful_fallback(monkeypatch):
     class FakeErrorResponse:
         status_code = 400
