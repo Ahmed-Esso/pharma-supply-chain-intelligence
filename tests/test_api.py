@@ -347,3 +347,43 @@ def test_rag_gemini_invalid_key_graceful_fallback(monkeypatch):
     assert "Gemini API unavailable" in data["llm_notice"]
     assert "Sterility" in data["answer"]
     assert len(data["sources"]) >= 1
+
+
+# -------------------------
+# Silver Lakehouse & RAG Metadata Endpoints
+# -------------------------
+
+def test_ndc_products_endpoint():
+    response = client.get("/api/v1/ndc-products")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total_records"] == 97
+    assert len(data["data"]) == 97
+
+
+def test_enforcement_endpoint():
+    response = client.get("/api/v1/enforcement")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total_records"] == 100
+    assert len(data["data"]) == 100
+
+
+def test_data_quality_endpoint():
+    response = client.get("/api/v1/data-quality")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["report"]["zero_silent_drop_policy_verified"] is True
+    assert len(data["quarantine_records"]) == 3
+
+
+def test_rag_metadata_endpoint():
+    response = client.get("/api/v1/rag/metadata")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["chunking"]["total_chunks_generated"] == 390
+    assert data["evaluation"]["metrics"]["overall_status_accuracy"] == 1.0

@@ -80,15 +80,17 @@ flowchart LR
 
 ## Platform Screenshots & Live Evidence
 
-### 1. Full-Width Executive Dashboard & AI Pharma Assistant (Streamlit + FastAPI)
+### 1. Consolidated Executive Dashboard & Regulatory RAG Assistant (Streamlit + FastAPI)
 
-| Executive Overview & WHO Critical Watchlist | Interactive AI Pharma Assistant (Gemini + Offline Fallback) |
-|---|---|
-| ![Streamlit Executive Overview](docs/screenshots/streamlit_overview.png) | ![Streamlit AI Pharma Assistant](docs/screenshots/streamlit_rag_assistant.png) |
+The Streamlit interface consolidates supply-chain catalog analytics, FDA recall intelligence, Silver data-quality quarantine auditing, and the citation-grounded RAG assistant into **2 information-rich views** (`Supply Chain & Recall Intelligence` and `Regulatory RAG Assistant`) with automatic fallback to local verified lakehouse Parquet/JSON artifacts when the FastAPI service is offline.
 
-| Recall Risk Explorer (Streamlit) | FastAPI Swagger OpenAPI Docs (`/docs`) |
+| Supply Chain & Recall Intelligence (Upper Fold) | Regulatory RAG Assistant (Grounded Citation Mode) |
 |---|---|
-| ![Streamlit Recalls Explorer](docs/screenshots/streamlit_recalls.png) | ![FastAPI Swagger Docs](docs/screenshots/fastapi_swagger_docs.png) |
+| ![Streamlit Supply Chain Overview](docs/screenshots/streamlit_overview.png) | ![Streamlit Regulatory RAG Assistant](docs/screenshots/streamlit_rag_assistant.png) |
+
+| Recall Root Causes, Top Firms & Lakehouse Data Explorer | FastAPI Swagger OpenAPI Docs (`/docs`) |
+|---|---|
+| ![Streamlit Recall & Lakehouse Explorer](docs/screenshots/streamlit_recalls.png) | ![FastAPI Swagger Docs](docs/screenshots/fastapi_swagger_docs.png) |
 
 ### 2. Orchestration & Databricks Serverless Lakehouse Execution
 
@@ -170,10 +172,10 @@ pharma-supply-chain-intelligence/
 │       ├── rag_evaluation_report.json                # Detailed per-question evaluation JSON
 │       └── RAG_EVALUATION_SUMMARY.md                 # Evaluation metrics summary
 ├── api/
-│   ├── main.py                                       # FastAPI REST service (/health, /api/v1/dashboard/kpis, /catalog, /recalls, /rag/ask)
-│   └── data_loader.py                                # Gold Parquet/JSON loader via DuckDB & PyArrow
+│   ├── main.py                                       # FastAPI REST service (/health, /api/v1/dashboard/kpis, /catalog, /recalls, /ndc-products, /enforcement, /data-quality, /rag/*)
+│   └── data_loader.py                                # Verified Gold/Silver Parquet, DQ & RAG metadata loader
 ├── app/
-│   ├── streamlit_app.py                              # Full-width light-green Streamlit executive UI & AI Assistant
+│   ├── streamlit_app.py                              # Consolidated 2-view emerald/white Streamlit dashboard & RAG workbench (FastAPI + local fallback)
 │   └── assets/
 │       └── project_logo.png                          # Branded header logo rendered in Streamlit UI
 ├── docs/
@@ -191,7 +193,7 @@ pharma-supply-chain-intelligence/
 └── tests/
     ├── test_lakehouse_pipeline.py                    # Automated pytest suite for Lakehouse & DuckDB (4 tests)
     ├── test_rag_pipeline.py                          # Automated pytest suite for RAG & citations (5 tests)
-    └── test_api.py                                   # Automated pytest suite for FastAPI, Gemini & guardrails (16 tests)
+    └── test_api.py                                   # Automated pytest suite for FastAPI, Silver/DQ endpoints, Gemini & guardrails (21 tests)
 ```
 
 ---
@@ -357,17 +359,17 @@ python rag/interactive_demo.py
 
 ### 5. Launch FastAPI Backend & Streamlit Dashboard (Workstream 4)
 
-Optionally configure `GEMINI_API_KEY` in `.env` (or paste it inside the **"✨ Gemini AI Synthesis (Optional)"** expander in the Streamlit AI Pharma Assistant tab; without a key, the platform automatically runs in verified offline extractive mode):
+Optionally configure `GEMINI_API_KEY` in `.env` (or paste it inside the **"Gemini AI Synthesis (Optional)"** expander in the Streamlit Regulatory RAG Assistant view; without a key, the platform runs in deterministic offline extractive mode). When FastAPI is not running, the Streamlit dashboard automatically falls back to reading verified local `lakehouse/` Parquet/JSON files and running the local RAG pipeline in-process:
 
 ```bash
 # Terminal 1 — Start FastAPI backend (Swagger UI at http://127.0.0.1:8000/docs)
 uvicorn api.main:app --host 127.0.0.1 --port 8000
 
-# Terminal 2 — Start full-width Streamlit dashboard (http://127.0.0.1:8501)
+# Terminal 2 — Start consolidated Streamlit dashboard (http://127.0.0.1:8501)
 streamlit run app/streamlit_app.py --server.port 8501
 ```
 
-### 6. Run All 25 Automated Tests
+### 6. Run All 30 Automated Tests
 
 ```bash
 python -m pytest tests/test_lakehouse_pipeline.py tests/test_rag_pipeline.py tests/test_api.py -v

@@ -1,13 +1,24 @@
 
+import json
+
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from rag.retrieval import ask_question
 
 from api.data_loader import (
+    load_data_quality_report,
     load_executive_kpis,
     load_pharma_catalog,
+    load_quarantine_records,
+    load_rag_metadata,
     load_recall_analytics,
+    load_silver_enforcement,
+    load_silver_ndc,
 )
+
+
+def _df_to_json_records(df):
+    return json.loads(df.to_json(orient="records"))
 
 class RAGQuestion(BaseModel):
     query: str
@@ -80,6 +91,61 @@ def get_recall_analytics():
         )
 
 
+@app.get("/api/v1/ndc-products")
+def get_silver_ndc_products():
+    try:
+        df = load_silver_ndc()
+        return {
+            "total_records": len(df),
+            "data": _df_to_json_records(df)
+        }
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Could not load Silver NDC products: {str(error)}"
+        )
+
+
+@app.get("/api/v1/enforcement")
+def get_silver_enforcement():
+    try:
+        df = load_silver_enforcement()
+        return {
+            "total_records": len(df),
+            "data": _df_to_json_records(df)
+        }
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Could not load Silver enforcement records: {str(error)}"
+        )
+
+
+@app.get("/api/v1/data-quality")
+def get_data_quality():
+    try:
+        report = load_data_quality_report()
+        quarantine_df = load_quarantine_records()
+        return {
+            "report": report,
+            "quarantine_records": _df_to_json_records(quarantine_df),
+        }
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Could not load data quality report: {str(error)}"
+        )
+
+
+@app.get("/api/v1/rag/metadata")
+def get_rag_metadata():
+    try:
+        return load_rag_metadata()
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Could not load RAG metadata: {str(error)}"
+        )
 
 
 @app.post("/api/v1/rag/ask")
